@@ -1,0 +1,42 @@
+# MOZI Train Console — the one place for connection details and paths.
+# Copy to config.toml (git-ignored) and fill in your own values:
+#     cp config.example.toml config.toml
+# The container reads /app/config.toml (mounted read-only by the docker command in README).
+
+[remote]
+# Host alias from your ~/.ssh/config, or user@host. The container mounts ~/.ssh read-only and uses it as is.
+ssh_host = "my-gpu-server"
+# Optional: port / identity override when not set in ~/.ssh/config.
+# ssh_port = 22
+# ssh_identity = "~/.ssh/id_ed25519"
+connect_timeout_s = 8
+
+# Training workspace on the remote host. Relative paths below are resolved against it.
+workspace = "/home/USER/mozi_ws"
+repo = "mozi_rl"                      # clone of github.com/ZhibanpandaRobot/mozi_rl
+env_script = ""                       # optional script sourced first (e.g. "env.sh" that sets HOME / caches)
+conda_root = "miniconda3"             # <conda_root>/etc/profile.d/conda.sh is sourced
+conda_env = "mozi_train"              # environment created by tools/set_up.sh
+console_dir = "mozi_console"          # where the console keeps its agent, job logs and rendered videos
+python = "python3"                    # system python on the remote, used only for the stdlib helper (agent.py)
+
+[training]
+# Defaults shown in the "新建训练" form; every value can be changed per run.
+supermimic_iterations = 4000
+supermimic_num_envs = 4096
+walk_iterations = 3000
+walk_num_envs = 4096
+save_interval = 250
+# Warn before launching when the GPU has less free memory than this (GB). Other users' processes are never touched.
+min_free_vram_gb = 6.0
+
+[render]
+steps = 500                           # policy steps per rollout video (50 Hz -> 10 s)
+width = 640
+height = 480
+walk_command = [0.1, 0.0, 0.0]        # vx vy yaw_rate for walk policies
+
+[console]
+port = 8090
+data_dir = "/data"                    # inside the container; mount a host folder here to keep results
+status_interval_s = 4                 # how often the remote status is refreshed while a page is open

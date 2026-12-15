@@ -1,0 +1,7 @@
+.git
+data
+config.toml
+docs
+tests
+__pycache__
+*.md

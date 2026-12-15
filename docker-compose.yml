@@ -1,0 +1,16 @@
+# docker compose up -d --build   (same as the docker run command in README)
+services:
+  console:
+    build: .
+    image: mozi-train-console
+    container_name: mozi-train-console
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8090"          # only reachable from this Mac
+    environment:
+      SSH_AUTH_SOCK: /run/host-services/ssh-auth.sock
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      - ./data:/data
+      - ~/.ssh:/ssh-host:ro
+      - /run/host-services/ssh-auth.sock:/run/host-services/ssh-auth.sock   # Docker Desktop: forwards the Mac ssh-agent
