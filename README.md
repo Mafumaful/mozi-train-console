@@ -106,6 +106,18 @@ docker run -d --name mozi-train-console --restart unless-stopped \
 
 ![结果页](docs/images/results.png)
 
+## 转换旧动作文件（SuperMimic）
+
+mozi_rl 自带的 11 个 `motion_reference/*/*.npz` 是按带夹爪的旧模型导出的，在 v1.1 模型上训练会报 `body name mismatch`。两个模型的 19 个关节完全相同，所以关节轨迹可以直接复用，只需用 v1.1 的正运动学重算各 body 的位置、姿态、速度和脚底点。[tools/convert_motion_v11.py](tools/convert_motion_v11.py) 就做这件事（调用仓库自带的 `retarget_core/exporter.py`），结果写到新的 `motion_reference/<名字>_v11/`，原文件不改：
+
+```bash
+# 在远端 mozi_rl 根目录、激活 mozi_train 环境后执行
+python /path/to/convert_motion_v11.py              # 转换所有不匹配的动作
+python /path/to/convert_motion_v11.py tiktok       # 只转换一个
+```
+
+每个动作旁边会生成 `<名字>_v11.convert.json`，记录去掉的 body、根高度修正和被关节限位截断的帧数。转换后在训练页的动作列表里选 `*_v11` 即可。实测 11 个动作转换后 `--dry-run` 全部通过；腿部、躯干、脚底点与原文件逐帧一致（误差 0），肘部位置差约 7 mm（夹爪被去掉），少量超出 v1.1 关节限位的帧会被截断到限位内。
+
 ## 命令行自检
 
 不开网页也可以检查连接和远端 agent：
@@ -129,7 +141,7 @@ python3 -m unittest discover -s tests -v
 | 环境检查里 `mjlab` / `mujoco` 报错 | 远端 conda 环境没装完整，按 mozi_rl 文档重新运行 `tools/set_up.sh` |
 | 任务状态是「中断（无退出码）」 | 进程没留下退出码就消失了（服务器重启或被 `kill -9`）。看日志末尾 |
 | 回放失败：`No native simulation adapter` | walk 的旧格式 ONNX，先在「结果与导出」里从 `.pt` 导出 |
-| SuperMimic 训练立即失败：`body name mismatch (extra=[...claw...])` | 动作文件 `.npz` 的 body 列表和当前机器人模型版本不一致，是 mozi_rl 数据/模型版本问题，不是后台的问题；换用与模型匹配的动作或重新重定向 |
+| SuperMimic 训练立即失败：`body name mismatch (extra=[...claw...])` | mozi_rl 自带的动作文件是按带夹爪（claw）的旧模型导出的，当前训练用的 v1.1 模型没有这 4 个 body。用下面「转换旧动作文件」一节的脚本生成 `*_v11` 版本再训练 |
 | 训练曲线为空 | 训练还在编译 / 预热，或日志里还没有 reward 行；SuperMimic 会优先读运行目录下的 `metrics.jsonl` |
 
 ## 目录
@@ -141,6 +153,7 @@ remote_host.py     唯一的 ssh 出口：调用 agent、上传脚本、tar 流�
 config.py          读取 config.toml
 remote/agent.py           远端助手（只用标准库）
 remote/render_rollout.py  远端无头渲染：video.mp4 + joints.json
+tools/convert_motion_v11.py  把旧模型的 SuperMimic 动作文件转成 v1.1 可用的版本
 static/            页面（原生 JS + CSS，无构建步骤）
 tests/             单元测试
 ```
