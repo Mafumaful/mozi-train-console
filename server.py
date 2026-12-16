@@ -174,6 +174,11 @@ class Handler(BaseHTTPRequestHandler):
                 '/api/doctor': lambda: (200, c.doctor()),
                 '/api/refresh': lambda: (200, {'ok': True, 'status': bool(c.refresh_status())}),
                 '/api/render/delete': lambda: (200, c.delete_render(body)),
+                '/api/remote/delete': lambda: (200, c.trash_remote(body)),
+                '/api/trash/list': lambda: (200, c.trash_list()),
+                '/api/trash/restore': lambda: (200, c.trash_restore(body)),
+                '/api/trash/purge': lambda: (200, c.trash_purge(body)),
+                '/api/result/delete': lambda: (200, c.delete_local_result(body)),
             }
             fn = routes.get(urlparse(self.path).path)
             if not fn:

@@ -338,3 +338,5 @@ body.app main.tab.active{align-items:stretch}
 .subpane:not(.active){display:none!important}
 .jobcard .facts.path code{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .jobcard .top b{min-width:0}
+td.acts-cell{white-space:nowrap;text-align:right}
+td.acts-cell button+button{margin-left:6px}

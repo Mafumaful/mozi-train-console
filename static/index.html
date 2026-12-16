@@ -102,6 +102,7 @@
         <button data-sub="runs">运行目录 <b id="n-runs"></b></button>
         <button data-sub="ckpts">Checkpoint <b id="n-ckpts"></b></button>
         <button data-sub="local">本机 <b id="n-local"></b></button>
+        <button data-sub="trash">🗑 回收站 <b id="n-trash"></b></button>
       </div>
       <button class="small" id="cat-refresh">刷新列表</button>
     </div>
@@ -122,9 +123,13 @@
         <div class="toolbar"><small>walk 的 .pt 需要先导出成 policy.json 才能回放</small></div>
         <div class="tablewrap grow"><table><thead><tr><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody id="ckpts"></tbody></table></div>
       </div>
+      <div class="subpane fill" data-pane="res:trash">
+        <div class="toolbar"><small>远端删除的内容先放在这里（<code>&lt;console_dir&gt;/trash</code>，和原目录同一块磁盘，不额外占空间但也不释放）。恢复会放回原位置；彻底删除后才释放磁盘，不能恢复。 <b id="trash-total"></b></small><button class="small bad" id="trash-purge" title="永久删除回收站里的全部内容">清空回收站</button></div>
+        <div class="tablewrap grow"><table><thead><tr><th>原位置</th><th>类型</th><th class="num">大小</th><th>删除时间</th><th></th></tr></thead><tbody id="trash"></tbody></table></div>
+      </div>
       <div class="subpane fill" data-pane="res:local">
         <div class="toolbar"><small>容器内 /data/results，对应宿主机挂载的 data 目录</small></div>
-        <div class="tablewrap grow"><table><thead><tr><th>目录</th><th>文件</th><th>大小</th><th>policy.json</th></tr></thead><tbody id="local-results"></tbody></table></div>
+        <div class="tablewrap grow"><table><thead><tr><th>目录</th><th>文件</th><th>大小</th><th>policy.json</th><th></th></tr></thead><tbody id="local-results"></tbody></table></div>
       </div>
     </div>
   </section>

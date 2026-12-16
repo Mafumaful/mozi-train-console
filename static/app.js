@@ -203,6 +203,10 @@ function jobCard(j, now) {
   if (j.kind === 'render' && j.state === 'succeeded') {
     const b = node('button', '▶ 打开回放'); b.onclick = e => { e.stopPropagation(); showTab('replay'); window.openRender && window.openRender(j.id); }; acts.append(b);
   }
+  if (j.state !== 'running' && j.state !== 'starting') {
+    const b = node('button', '移除', 'bad'); b.title = '把这条任务记录（日志、进度）移到远端回收站；不删除训练结果目录';
+    b.onclick = e => { e.stopPropagation(); forgetJob(j); }; acts.append(b);
+  }
   if (acts.childElementCount) d.append(acts);
   d.onclick = () => { selJob = j.id; localStorage.setItem('mtc-job', j.id); renderJobs(S); };
   return d;
@@ -352,14 +356,58 @@ async function loadCatalog(refresh) {
 $('motion').addEventListener('change', () => localStorage.setItem('mtc-motion', $('motion').value));
 $('cat-refresh').onclick = () => progress.track(loadCatalog(true), '刷新远端列表');
 
-function rowBtn(text, fn, title) { const b = node('button', text, 'small'); if (title) b.title = title; b.onclick = fn; const td = node('td'); td.append(b); return td; }
+function rowBtn(text, fn, title, cls) { const b = node('button', text, 'small' + (cls ? ' ' + cls : '')); if (title) b.title = title; b.onclick = fn; const td = node('td'); td.append(b); return td; }
+function rowBtns(...btns) { const td = node('td', null, 'acts-cell'); btns.forEach(b => td.append(b.firstChild)); return td; }
+const delBtn = (path, what) => rowBtn('🗑', () => removeRemote(path, what), `删除：移到远端回收站（可恢复），在「回收站」里清空后才释放磁盘`, 'bad');
+async function removeRemote(path, what) {
+  if (!confirm(`删除 ${what}？\n\n${path}\n\n会移到远端回收站（<console_dir>/trash），可以在「结果 · 回收站」里恢复；清空回收站后才真正删除、释放磁盘。\n正在被训练 / 仿真进程使用的内容会拒绝删除。`)) return;
+  try { const r = await api('/api/remote/delete', {path, confirm: true}); toast(`已移到回收站（${fmtBytes(r.size)}）`); await loadCatalog(true); loadTrash(); }
+  catch (e) { toast(e.message, true); }
+}
+async function forgetJob(j) {
+  if (!confirm(`移除任务记录「${j.title}」？\n\n只移走这条任务的日志和进度记录（到远端回收站，可恢复），训练结果目录不动。`)) return;
+  try { await api('/api/remote/delete', {kind: 'job', id: j.id, confirm: true}); toast('已移除'); if (selJob === j.id) selJob = null; poll(); loadTrash(); }
+  catch (e) { toast(e.message, true); }
+}
+async function loadTrash() {
+  try {
+    const r = await api('/api/trash/list', {});
+    $('n-trash').textContent = r.items.length || '';
+    $('trash-total').textContent = r.items.length ? `共 ${r.items.length} 项 · ${fmtBytes(r.total)}` : '回收站是空的';
+    $('trash-purge').disabled = !r.items.length;
+    $('trash').replaceChildren(...(r.items.length ? r.items.map(i => {
+      const t = node('tr'), c = node('td'); c.append(node('code', i.label)); c.title = i.orig;
+      t.append(c, node('td', i.kind === 'job' ? '任务记录' : i.is_dir ? '目录' : '文件'), node('td', fmtBytes(i.size), 'num'), node('td', fmtTime(i.trashed)),
+        rowBtns(rowBtn('↩ 恢复', () => restoreTrash(i)), rowBtn('彻底删除', () => purgeTrash(i), '永久删除这一项，不能恢复', 'bad')));
+      return t;
+    }) : [Object.assign(node('tr'), {innerHTML: '<td colspan="5" class="muted">回收站是空的</td>'})]));
+  } catch (e) { $('trash-total').textContent = e.message; }
+}
+async function restoreTrash(i) {
+  try { await api('/api/trash/restore', {id: i.id}); toast('已恢复到 ' + i.label); loadTrash(); loadCatalog(true); poll(); }
+  catch (e) { toast(e.message, true); }
+}
+async function purgeTrash(i) {
+  const what = i ? `「${i.label}」（${fmtBytes(i.size)}）` : `回收站里的全部内容（${$('trash-total').textContent}）`;
+  if (!confirm(`永久删除 ${what}？\n\n删除后不能恢复。`)) return;
+  try { const r = await api('/api/trash/purge', i ? {id: i.id, confirm: true} : {confirm: true}); toast(`已永久删除 ${r.purged} 项，释放 ${fmtBytes(r.freed)}`); loadTrash(); }
+  catch (e) { toast(e.message, true); }
+}
+async function deleteLocal(r) {
+  if (!confirm(`删除本机的 ${r.name}？\n\n只删本机 data/results 下的副本（${fmtBytes(r.bytes)}），远端不动。删除后不能恢复。`)) return;
+  try { await api('/api/result/delete', {name: r.name, confirm: true}); toast('已删除'); poll(); }
+  catch (e) { toast(e.message, true); }
+}
+$('trash-purge').onclick = () => purgeTrash(null);
+window.addEventListener('subshown', e => { if (e.detail.group === 'res' && e.detail.name === 'trash') loadTrash(); });
+
 function renderCatalog(c) {
   $('n-policies').textContent = c.policies.length; $('n-runs').textContent = c.runs.length; $('n-ckpts').textContent = c.checkpoints.length;
   const tr = (...cells) => { const r = node('tr'); cells.forEach(x => r.append(x instanceof Node ? x : node('td', x))); return r; };
   const code = t => { const td = node('td'); td.append(node('code', t)); return td; };
-  $('policies').replaceChildren(...(c.policies.length ? c.policies.map(p => tr(code(p.path.replace('rl/runs/', '')), p.role === 'playback' ? '动作播放' : p.role === 'velocity' ? '速度控制' : (p.role || '—'), fmtTime(p.mtime), rowBtn('🎬 生成回放', () => render(p), '在远端无头渲染视频并记录关节数据，完成后自动拉回本机'))) : [tr(node('td', '还没有导出的 policy.json（训练完成后会自动导出）'))]));
-  $('runs').replaceChildren(...(c.runs.length ? c.runs.map(r => tr(code(r.path.replace('rl/runs/', '')), fmtTime(r.mtime), rowBtn('⬇ 拉取', () => pullRun(r.path)))) : [tr(node('td', '还没有训练运行目录'))]));
-  $('ckpts').replaceChildren(...(c.checkpoints.length ? c.checkpoints.map(k => tr(code(k.path.replace('rl/runs/', '')), fmtBytes(k.size), fmtTime(k.mtime), rowBtn('📦 导出 policy', () => exportCk(k.path), 'walk checkpoint → policy.json（新目录 rl/runs/console_exports/…）'))) : [tr(node('td', '没有 .pt 文件'))]));
+  $('policies').replaceChildren(...(c.policies.length ? c.policies.map(p => tr(code(p.path.replace('rl/runs/', '')), p.role === 'playback' ? '动作播放' : p.role === 'velocity' ? '速度控制' : (p.role || '—'), fmtTime(p.mtime), rowBtns(rowBtn('🎬 生成回放', () => render(p), '在远端无头渲染视频并记录关节数据，完成后自动拉回本机'), delBtn(p.path.slice(0, p.path.lastIndexOf('/')), 'policy 所在目录')))) : [tr(node('td', '还没有导出的 policy.json（训练完成后会自动导出）'))]));
+  $('runs').replaceChildren(...(c.runs.length ? c.runs.map(r => tr(code(r.path.replace('rl/runs/', '')), fmtTime(r.mtime), rowBtns(rowBtn('⬇ 拉取', () => pullRun(r.path)), delBtn(r.path, '运行目录（含其中所有 checkpoint 和 policy）')))) : [tr(node('td', '还没有训练运行目录'))]));
+  $('ckpts').replaceChildren(...(c.checkpoints.length ? c.checkpoints.map(k => tr(code(k.path.replace('rl/runs/', '')), fmtBytes(k.size), fmtTime(k.mtime), rowBtns(rowBtn('📦 导出 policy', () => exportCk(k.path), 'walk checkpoint → policy.json（新目录 rl/runs/console_exports/…）'), delBtn(k.path, 'checkpoint')))) : [tr(node('td', '没有 .pt 文件'))]));
   if (S) { $('r-steps').value = $('r-steps').value || S.defaults.render.steps; $('r-cmd').placeholder = S.defaults.render.walk_command.join(' '); }
 }
 async function render(p) {
@@ -391,7 +439,7 @@ function renderLocal(s) {
   }));
   $('n-local').textContent = s.results.length;
   if (!jobs.length) $('local-jobs').replaceChildren(node('div', '还没有拉取任务', 'empty'));
-  $('local-results').replaceChildren(...(s.results.length ? s.results.map(r => { const t = node('tr'); t.append(node('td', r.name), node('td', r.files), node('td', fmtBytes(r.bytes)), node('td', r.policy.join(', ') || '—')); return t; }) : [Object.assign(node('tr'), {innerHTML: '<td colspan="4" class="muted">还没有拉取过结果</td>'})]));
+  $('local-results').replaceChildren(...(s.results.length ? s.results.map(r => { const t = node('tr'); t.append(node('td', r.name), node('td', r.files), node('td', fmtBytes(r.bytes)), node('td', r.policy.join(', ') || '—'), rowBtns(rowBtn('🗑', () => deleteLocal(r), '删除本机副本', 'bad'))); return t; }) : [Object.assign(node('tr'), {innerHTML: '<td colspan="5" class="muted">还没有拉取过结果</td>'})]));
 }
 
 // ---------------------------------------------------------------- start

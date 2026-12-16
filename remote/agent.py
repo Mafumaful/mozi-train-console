@@ -9,6 +9,13 @@ The console uploads this file to <workspace>/<console_dir>/agent.py and calls it
     agent.py stop     <cfg.json> ID  SIGINT -> SIGTERM to that job's process group only
     agent.py log      <cfg.json> ID  last 64 KiB of the job log
     agent.py doctor   <cfg.json>     import check of the training environment (slow, on demand)
+    agent.py trash    <cfg.json>     move a run dir / file under rl/runs (or a finished job record) to the console trash
+    agent.py trashls  <cfg.json>     list the trash
+    agent.py restore  <cfg.json> ID  move a trash entry back where it came from
+    agent.py purge    <cfg.json> [ID] permanently delete one trash entry, or all of it
+
+Deleting is two-step on purpose: "trash" is a rename into <console_dir>/trash (instant, undoable); only "purge" frees
+disk space. Anything that a live training / sim process names on its command line or holds open is refused.
 
 It only ever signals process groups that it started itself (verified through the wrapper path in /proc/<pid>/cmdline).
 Everything it writes stays under <workspace>/<console_dir>/ except the training run dirs, which follow the repo's own
@@ -413,11 +420,190 @@ def cmd_doctor(cfg, _args):
     out(res)
 
 
+# ---------------------------------------------------------------- delete = move to trash, then purge
+def _under(p, root):
+    return p == root or root in p.parents
+
+
+def busy_reason(target, repo, cdir):
+    """Why `target` (resolved) must not be moved now, or None. Looks at every live training-like process."""
+    runs = (repo / 'rl' / 'runs').resolve()
+    jdir = cdir / 'jobs'
+    if jdir.is_dir():  # our own running jobs: their run dir from meta.json
+        for d in jdir.iterdir():
+            try:
+                pid = int((d / 'pid').read_text().strip())
+            except (OSError, ValueError):
+                continue
+            if not alive(pid, d / 'run.sh'):
+                continue
+            if _under(d.resolve(), target) or _under(target, d.resolve()):
+                return f'任务 {d.name} 还在运行'
+            try:
+                meta = json.loads((d / 'meta.json').read_text())
+            except (OSError, ValueError):
+                meta = {}
+            for key in ('run_dir', 'out_dir'):
+                rd = meta.get(key)
+                if rd:
+                    rd = Path(rd) if rd.startswith('/') else repo / rd
+                    rd = rd.resolve()
+                    if _under(rd, target) or _under(target, rd):
+                        return f'任务 {d.name} 正在使用这个目录'
+    for p in (Path('/proc').iterdir() if Path('/proc').is_dir() else ()):
+        if not p.name.isdigit():
+            continue
+        try:
+            argv = (p / 'cmdline').read_bytes().rstrip(b'\0').decode(errors='replace').split('\0')
+        except OSError:
+            continue
+        if not argv or 'python' not in argv[0]:
+            continue
+        try:
+            cwd = Path(os.readlink(p / 'cwd'))
+        except OSError:
+            cwd = repo
+        for a in argv[1:]:
+            for part in a.split('='):
+                if '/' not in part and not part.endswith(('.pt', '.json', '.onnx')):
+                    continue
+                q = Path(part) if part.startswith('/') else cwd / part
+                try:
+                    q = q.resolve()
+                except OSError:
+                    continue
+                if _under(q, runs) and (_under(q, target) or _under(target, q)):
+                    return f'进程 {p.name} 正在使用它（{" ".join(argv)[:120]}）'
+        try:  # open files (readable only for our own processes)
+            for fd in (p / 'fd').iterdir():
+                try:
+                    f = Path(os.readlink(fd))
+                except OSError:
+                    continue
+                if f.is_absolute() and _under(f, target):
+                    return f'进程 {p.name} 打开着里面的文件 {f.name}'
+        except OSError:
+            pass
+    return None
+
+
+def _size(p):
+    if p.is_file():
+        return p.stat().st_size
+    total = 0
+    for root, _d, files in os.walk(p):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def cmd_trash(cfg, _args):
+    ws, repo, cdir = cfg_paths(cfg)
+    spec = json.loads(sys.stdin.read())
+    kind = spec.get('kind')
+    if kind == 'job':
+        jid = spec.get('id', '')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{6,80}', jid):
+            raise SystemExit('bad job id')
+        src = cdir / 'jobs' / jid
+        if not (src / 'meta.json').is_file():
+            raise SystemExit('没有这个任务')
+        try:
+            if alive(int((src / 'pid').read_text().strip()), src / 'run.sh'):
+                raise SystemExit('任务还在运行，先停止')
+        except (OSError, ValueError):
+            pass
+        label = f'任务记录 {jid}'
+    else:
+        rel = spec.get('path', '')
+        if not re.fullmatch(r'rl/runs/[A-Za-z0-9_.\-/]{1,200}', rel) or '..' in rel:
+            raise SystemExit('只能删除 rl/runs 下的内容')
+        runs = (repo / 'rl' / 'runs').resolve()
+        raw = repo / rel
+        if raw.is_symlink():
+            raise SystemExit('不删除符号链接')
+        src = raw.resolve()
+        if src == runs or runs not in src.parents:
+            raise SystemExit('只能删除 rl/runs 下的内容')
+        if not src.exists():
+            raise SystemExit('已经不存在了')
+        why = busy_reason(src, repo, cdir)
+        if why:
+            raise SystemExit(f'不能删除：{why}')
+        label = rel
+    trash = cdir / 'trash'
+    trash.mkdir(parents=True, exist_ok=True)
+    tid = time.strftime('%Y%m%d_%H%M%S_') + re.sub(r'[^A-Za-z0-9_.-]', '_', src.name)[:60] + '_' + os.urandom(2).hex()
+    entry = trash / tid
+    entry.mkdir()
+    size = _size(src)
+    (entry / 'info.json').write_text(json.dumps(dict(orig=str(src), label=label, kind=kind, size=size,
+                                                     is_dir=src.is_dir(), trashed=time.time()), ensure_ascii=False))
+    os.rename(src, entry / 'item')  # same filesystem: instant; refuses (EXDEV) instead of copying
+    out(dict(ok=True, id=tid, size=size))
+
+
+def cmd_trashls(cfg, _args):
+    ws, repo, cdir = cfg_paths(cfg)
+    items = []
+    trash = cdir / 'trash'
+    if trash.is_dir():
+        for e in sorted(trash.iterdir(), reverse=True):
+            try:
+                info = json.loads((e / 'info.json').read_text())
+            except (OSError, ValueError):
+                continue
+            items.append(dict(info, id=e.name))
+    out(dict(ok=True, items=items, total=sum(i.get('size') or 0 for i in items)))
+
+
+def _trash_entry(cdir, tid):
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{6,120}', tid or ''):
+        raise SystemExit('bad trash id')
+    e = cdir / 'trash' / tid
+    if not (e / 'info.json').is_file():
+        raise SystemExit('回收站里没有这一项')
+    return e
+
+
+def cmd_restore(cfg, args):
+    ws, repo, cdir = cfg_paths(cfg)
+    e = _trash_entry(cdir, args[0] if args else '')
+    info = json.loads((e / 'info.json').read_text())
+    dst = Path(info['orig'])
+    if dst.exists():
+        raise SystemExit(f'原位置已经有同名内容：{dst}')
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    os.rename(e / 'item', dst)
+    (e / 'info.json').unlink()
+    e.rmdir()
+    out(dict(ok=True, path=str(dst)))
+
+
+def cmd_purge(cfg, args):
+    import shutil
+    ws, repo, cdir = cfg_paths(cfg)
+    trash = cdir / 'trash'
+    entries = [_trash_entry(cdir, args[0])] if args else ([e for e in trash.iterdir() if e.is_dir()] if trash.is_dir() else [])
+    freed = 0
+    for e in entries:
+        try:
+            freed += json.loads((e / 'info.json').read_text()).get('size') or 0
+        except (OSError, ValueError):
+            pass
+        shutil.rmtree(e)
+    out(dict(ok=True, purged=len(entries), freed=freed))
+
+
 def main():
     cmd, cfg_json, *rest = sys.argv[1:]
     cfg = json.loads(cfg_json)
     fn = {'status': cmd_status, 'catalog': cmd_catalog, 'launch': cmd_launch, 'stop': cmd_stop, 'log': cmd_log,
-          'doctor': cmd_doctor}[cmd]
+          'doctor': cmd_doctor, 'trash': cmd_trash, 'trashls': cmd_trashls, 'restore': cmd_restore,
+          'purge': cmd_purge}[cmd]
     try:
         fn(cfg, rest)
     except SystemExit as exc:

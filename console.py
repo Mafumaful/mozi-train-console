@@ -16,6 +16,7 @@ import progress
 from remote_host import Remote, RemoteError
 
 NAME_RE = re.compile(r'^[A-Za-z0-9_.\-]{1,80}$')
+TRASH_RE = re.compile(r'^[A-Za-z0-9_.\-]{6,120}$')
 REL_RE = re.compile(r'^rl/runs/[A-Za-z0-9_.\-/]{1,200}$')
 
 
@@ -330,6 +331,64 @@ class Console:
         d = self.data / 'renders' / rid
         if not d.is_dir():
             raise ValueError('没有这个回放')
+        shutil.rmtree(d)
+        return {'ok': True}
+
+    # ---------------------------------------------------------------- delete (remote: trash first, purge later)
+    def trash_remote(self, body):
+        if body.get('confirm') is not True:
+            raise ValueError('需要确认')
+        if body.get('kind') == 'job':
+            jid = str(body.get('id', ''))
+            if not NAME_RE.match(jid):
+                raise ValueError('任务 ID 不合法')
+            res = self.remote.agent('trash', data=json.dumps({'kind': 'job', 'id': jid}), timeout=60)
+            self._wake.set()
+            return res
+        rel = str(body.get('path', ''))
+        if not REL_RE.match(rel) or '..' in rel or '//' in rel:
+            raise ValueError('只能删除 rl/runs 下的内容')
+        cat = self.get_catalog(max_age=5)
+        known = ({r['path'] for r in cat['runs']} | {k['path'] for k in cat['checkpoints']} |
+                 {str(Path(p['path']).parent) for p in cat['policies']})
+        if rel not in known:
+            raise ValueError('不在已知的运行目录 / checkpoint 列表里，先刷新')
+        res = self.remote.agent('trash', data=json.dumps({'kind': 'path', 'path': rel}), timeout=120)
+        self._history('deletes', {'time': time.time(), 'path': rel, 'trash_id': res.get('id'), 'size': res.get('size')})
+        self.refresh_catalog()
+        return res
+
+    def trash_list(self):
+        return self.remote.agent('trashls', timeout=60)
+
+    def trash_restore(self, body):
+        tid = str(body.get('id', ''))
+        if not TRASH_RE.match(tid):
+            raise ValueError('ID 不合法')
+        res = self.remote.agent('restore', tid, timeout=60)
+        self.refresh_catalog()
+        self._wake.set()
+        return res
+
+    def trash_purge(self, body):
+        if body.get('confirm') is not True:
+            raise ValueError('需要确认')
+        tid = body.get('id')
+        if tid is not None and not TRASH_RE.match(str(tid)):
+            raise ValueError('ID 不合法')
+        res = self.remote.agent('purge', *([str(tid)] if tid else []), timeout=600)
+        self._history('deletes', {'time': time.time(), 'purge': tid or 'all', 'freed': res.get('freed')})
+        return res
+
+    def delete_local_result(self, body):
+        if body.get('confirm') is not True:
+            raise ValueError('需要确认')
+        name = str(body.get('name', ''))
+        if not NAME_RE.match(name) or name.startswith('.'):
+            raise ValueError('名称不合法')
+        d = self.data / 'results' / name
+        if not d.is_dir():
+            raise ValueError('没有这个目录')
         shutil.rmtree(d)
         return {'ok': True}
 
