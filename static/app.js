@@ -38,8 +38,23 @@ function showTab(name) {
   window.dispatchEvent(new CustomEvent('tabshown', {detail: name}));
 }
 document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
-if (localStorage.getItem('mtc-banner-x')) $('banner').classList.add('dismissed');
-document.querySelector('.banner-x').onclick = () => { $('banner').classList.add('dismissed'); localStorage.setItem('mtc-banner-x', '1'); };
+// sub-tabs: <div class="seg" data-subtabs="g"><button data-sub="x"> toggles <div class="subpane" data-pane="g:x">
+function showSub(group, name) {
+  const seg = document.querySelector(`[data-subtabs="${group}"]`); if (!seg) return;
+  seg.querySelectorAll('button[data-sub]').forEach(b => b.classList.toggle('selected', b.dataset.sub === name));
+  document.querySelectorAll(`[data-pane^="${group}:"]`).forEach(p => p.classList.toggle('active', p.dataset.pane === `${group}:${name}`));
+  localStorage.setItem('mtc-sub-' + group, name);
+  window.dispatchEvent(new CustomEvent('subshown', {detail: {group, name}}));
+}
+window.showSub = showSub;
+document.querySelectorAll('[data-subtabs]').forEach(seg => {
+  seg.querySelectorAll('button[data-sub]').forEach(b => b.onclick = () => showSub(seg.dataset.subtabs, b.dataset.sub));
+  const saved = localStorage.getItem('mtc-sub-' + seg.dataset.subtabs); if (saved && seg.querySelector(`[data-sub="${saved}"]`)) showSub(seg.dataset.subtabs, saved);
+});
+document.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = {'1': 'train', '2': 'results', '3': 'replay', '4': 'server'}[e.key]; if (t) showTab(t);
+});
 
 // ---------------------------------------------------------------- state polling
 let S = null, catalog = null, selJob = localStorage.getItem('mtc-job') || null;
@@ -58,7 +73,7 @@ function chip(text, cls, title) { const c = node('span', null, 'hw-chip ' + (cls
 
 function renderState(s) {
   const r = s.remote, age = s.remote_at ? s.now - s.remote_at : null;
-  $('target').textContent = `${s.host} : ${s.repo}`;
+  document.querySelector('.brand').title = `MOZI 训练后台 · 远端 ${s.host} : ${s.repo}`;
   const conn = $('conn');
   if (r && !s.remote_error) { conn.className = 'badge ok'; conn.textContent = `已连接 ${r.host}`; }
   else if (r) { conn.className = 'badge off'; conn.textContent = `连接失败 · 显示 ${fmtAgo(age)}的旧值`; conn.title = s.remote_error; }
@@ -88,6 +103,7 @@ function renderState(s) {
   renderEnv(r);
   renderJobs(s);
   renderOthers(r);
+  renderServer(s);
   renderVram(r);
   renderLocal(s);
   window.dispatchEvent(new CustomEvent('state', {detail: s}));
@@ -102,6 +118,26 @@ function renderEnv(r) {
   const lines = Object.entries(d.modules || {}).map(([k, v]) => `${String(v).startsWith('ERR') ? '✗' : '✓'} ${k}  ${v}`);
   const bad = lines.some(l => l.startsWith('✗'));
   box.replaceChildren(node('div', `${fmtTime(d.time)} 检查：\n${lines.join('\n')}`, 'note ' + (bad ? 'warn' : 'ok')));
+}
+
+function renderServer(s) {
+  const r = s.remote, g = r && Array.isArray(r.gpu) ? r.gpu[0] : null, box = $('gpu-box');
+  if (!r) { box.replaceChildren(node('div', s.remote_error || '—', 'note bad')); return; }
+  if (!g) { box.replaceChildren(node('div', 'GPU 信息不可用：' + ((r.gpu && r.gpu.error) || '—'), 'note warn')); }
+  else {
+    const stat = (k, v) => { const d = node('div', null, 'stat'); d.append(node('small', k), node('b', v)); return d; };
+    const big = node('div', null, 'gpu-big');
+    big.append(stat('型号', g.name.replace('NVIDIA GeForce ', '')), stat('显存', `${(g.mem_used / 1024).toFixed(1)} / ${(g.mem_total / 1024).toFixed(0)} GB`), stat('利用率', g.util + '%'), stat('温度', g.temp + '°C'));
+    const mem = node('div'); progress.set(mem, {value: g.mem_used / g.mem_total, label: `剩余 ${((g.mem_total - g.mem_used) / 1024).toFixed(1)} GB`, tone: g.mem_used / g.mem_total > .9 ? 'bad' : 'ok'});
+    const ours = new Set((r.jobs || []).filter(j => j.state === 'running').map(j => j.pid));
+    const t = node('table', null, 'dense'); t.innerHTML = '<thead><tr><th>PID</th><th>用户</th><th class="num">显存 MiB</th><th>说明</th></tr></thead>';
+    const tb = node('tbody');
+    (g.apps || []).forEach(a => { const tr = node('tr'); tr.append(node('td', a.pid, 'mono'), node('td', a.user || '?'), node('td', a.mem ?? '—', 'num mono'), node('td', ours.has(a.pid) ? '本后台的任务' : (r.others || []).some(o => o.pid === a.pid) ? '其他训练进程' : '其他进程（不会被动）')); tb.append(tr); });
+    if (!(g.apps || []).length) tb.innerHTML = '<tr><td colspan="4" class="muted">没有 GPU 计算进程</td></tr>';
+    t.append(tb); box.replaceChildren(big, mem, node('h3', 'GPU 上的进程'), t);
+  }
+  const info = $('server-info'), kv = [['主机', r.host], ['ssh', s.host], ['mozi_rl', s.repo], ['CPU', r.load ? `负载 ${r.load.map(x => x.toFixed(1)).join(' / ')} · ${r.cpus} 核` : '—'], ['磁盘剩余', r.disk_free_gb + ' GB'], ['更新于', fmtAgo(s.now - s.remote_at)]];
+  info.replaceChildren(...kv.flatMap(([k, v]) => [node('dt', k), node('dd', v)]));
 }
 
 function renderOthers(r) {
@@ -128,6 +164,7 @@ function renderJobs(s) {
   if (!selJob || !jobs.find(j => j.id === selJob)) selJob = jobs[0].id;
   $('jobs').replaceChildren(...jobs.map(j => jobCard(j, s.now)));
   const sel = jobs.find(j => j.id === selJob);
+  renderDetail(sel, s.now);
   drawCurve(sel);
   if (sel && sel.id !== logJob) { logJob = sel.id; loadLog(); }
   else if (sel && sel.state === 'running' && $('log-follow').checked && Date.now() - logAt > 4000) loadLog();
@@ -154,7 +191,7 @@ function jobCard(j, now) {
     else if (j.state === 'running') progress.set(host, {value: null, label: '启动中（编译 / 建环境）…'});
     d.append(host);
   } else if (j.state === 'running') { const host = node('div'); progress.set(host, {value: null, label: j.kind === 'render' ? '渲染中…' : '运行中…'}); d.append(host); }
-  if (j.run_dir) { const p = node('div', null, 'facts'); p.append(node('code', j.run_dir)); d.append(p); }
+  if (j.run_dir) { const p = node('div', null, 'facts path'); const c = node('code', j.run_dir.includes('rl/runs/') ? j.run_dir.slice(j.run_dir.indexOf('rl/runs/')) : j.run_dir); c.title = j.run_dir; p.append(c); d.append(p); }
   const acts = node('div', null, 'acts');
   if (j.state === 'running') {
     const b = node('button', '■ 停止', 'warn'); b.title = '向该任务的进程组发 SIGINT（20 秒后 SIGTERM）；只影响这个任务';
@@ -169,6 +206,23 @@ function jobCard(j, now) {
   if (acts.childElementCount) d.append(acts);
   d.onclick = () => { selJob = j.id; localStorage.setItem('mtc-job', j.id); renderJobs(S); };
   return d;
+}
+
+function renderDetail(j, now) {
+  $('detail-title').textContent = j ? j.title : '任务详情';
+  const st = $('detail-stats');
+  if (!j) { st.replaceChildren(); $('detail-info').replaceChildren(); return; }
+  const stat = (k, v, cls) => { const d = node('div', null, 'stat'); d.append(node('small', k), node('b', v, cls)); return d; };
+  st.replaceChildren(
+    stat('状态', STATE_TXT[j.state] || j.state),
+    stat('轮次', j.it != null ? `${j.it + 1} / ${j.total}` : '—'),
+    stat('平均奖励', j.reward != null ? j.reward.toFixed(3) : '—'),
+    stat(j.state === 'running' ? '已运行' : '用时', fmtDur((j.state === 'running' ? now : (j.ended || now)) - j.started)),
+    stat('预计剩余', j.state === 'running' && j.eta ? j.eta : '—'),
+    stat('日志', j.log_size != null ? fmtBytes(j.log_size) : '—'));
+  const kv = [['任务 ID', j.id], ['类型', j.kind], ['开始', fmtTime(j.started)], ['结束', fmtTime(j.ended)], ['退出码', j.exit_code ?? '—'], ['PID', j.pid ?? '—'], ['运行目录', j.run_dir || j.out_dir || '—'], ['命令', j.cmd || '—']];
+  Object.entries(j.params || {}).forEach(([k, v]) => { if (v !== null && v !== undefined && v !== '' && v !== false) kv.push(['参数 · ' + k, typeof v === 'object' ? JSON.stringify(v) : String(v)]); });
+  $('detail-info').replaceChildren(...kv.flatMap(([k, v]) => { const dd = node('dd'); dd.append(k === '命令' || k === '运行目录' ? node('code', v) : String(v)); return [node('dt', k), dd]; }));
 }
 
 async function stopJob(j) {
@@ -195,7 +249,7 @@ function drawCurve(j) {
   const c = $('curve'), [ctx, w, h] = sizeCanvas(c);
   ctx.clearRect(0, 0, w, h);
   const pts = (j && j.series) || [];
-  $('curve-title').textContent = j ? `${j.title} · 平均奖励` : '选择一个任务';
+
   if (pts.length < 2) {
     ctx.fillStyle = cssVar('--muted'); ctx.font = '13px system-ui'; ctx.textAlign = 'center';
     ctx.fillText(j ? (j.kind === 'train' ? '还没有奖励数据（训练刚开始或日志里没有 reward 行）' : '这个任务没有训练曲线') : '—', w / 2, h / 2);
@@ -212,6 +266,8 @@ function drawCurve(j) {
   $('curve-legend').textContent = `横轴：训练轮次 · 纵轴：平均奖励 · 最新 ${ys[ys.length - 1].toFixed(3)} · 最高 ${Math.max(...ys).toFixed(3)}`;
 }
 window.addEventListener('themechange', () => S && renderJobs(S));
+window.addEventListener('subshown', e => { if (e.detail.group === 'detail' && S) { if (e.detail.name === 'log') loadLog(); renderJobs(S); } });
+window.addEventListener('tabshown', () => S && renderJobs(S));
 window.addEventListener('resize', () => S && renderJobs(S));
 
 // ---------------------------------------------------------------- log
@@ -239,7 +295,7 @@ document.querySelectorAll('#task-seg button').forEach(b => b.onclick = () => {
 });
 function applyTask(resetNums) {
   const t = currentTask(), d = S ? S.defaults.training : null;
-  $('f-supermimic').classList.toggle('hidden', t !== 'supermimic'); $('f-walk').classList.toggle('hidden', t !== 'walk');
+  $('f-supermimic').classList.toggle('hidden', t !== 'supermimic'); $('f-walk').classList.toggle('hidden', t !== 'walk'); $('seed-wrap').classList.toggle('hidden', t !== 'walk');
   if (d && (resetNums || !$('iterations').value)) {
     $('iterations').value = t === 'walk' ? d.walk_iterations : d.supermimic_iterations;
     $('num-envs').value = t === 'walk' ? d.walk_num_envs : d.supermimic_num_envs;
@@ -298,6 +354,7 @@ $('cat-refresh').onclick = () => progress.track(loadCatalog(true), '刷新远端
 
 function rowBtn(text, fn, title) { const b = node('button', text, 'small'); if (title) b.title = title; b.onclick = fn; const td = node('td'); td.append(b); return td; }
 function renderCatalog(c) {
+  $('n-policies').textContent = c.policies.length; $('n-runs').textContent = c.runs.length; $('n-ckpts').textContent = c.checkpoints.length;
   const tr = (...cells) => { const r = node('tr'); cells.forEach(x => r.append(x instanceof Node ? x : node('td', x))); return r; };
   const code = t => { const td = node('td'); td.append(node('code', t)); return td; };
   $('policies').replaceChildren(...(c.policies.length ? c.policies.map(p => tr(code(p.path.replace('rl/runs/', '')), p.role === 'playback' ? '动作播放' : p.role === 'velocity' ? '速度控制' : (p.role || '—'), fmtTime(p.mtime), rowBtn('🎬 生成回放', () => render(p), '在远端无头渲染视频并记录关节数据，完成后自动拉回本机'))) : [tr(node('td', '还没有导出的 policy.json（训练完成后会自动导出）'))]));
@@ -323,7 +380,7 @@ async function exportCk(path) {
 
 function renderLocal(s) {
   const jobs = s.local_jobs;
-  $('local-jobs').replaceChildren(...jobs.slice(0, 6).map(j => {
+  $('local-jobs').replaceChildren(...jobs.slice(0, 30).map(j => {
     const d = node('div', null, 'jobcard'); d.style.cursor = 'default';
     const top = node('div', null, 'top'); top.append(node('b', j.title), node('span', STATE_TXT[j.state] || j.state, 'pill ' + j.state)); d.append(top);
     const host = node('div');
@@ -332,6 +389,8 @@ function renderLocal(s) {
     else progress.set(host, {value: 1, label: j.state === 'succeeded' ? `${fmtBytes(j.bytes)} → ${j.dest || ''}` : j.error, tone: j.state === 'succeeded' ? 'ok' : 'bad'});
     d.append(host); return d;
   }));
+  $('n-local').textContent = s.results.length;
+  if (!jobs.length) $('local-jobs').replaceChildren(node('div', '还没有拉取任务', 'empty'));
   $('local-results').replaceChildren(...(s.results.length ? s.results.map(r => { const t = node('tr'); t.append(node('td', r.name), node('td', r.files), node('td', fmtBytes(r.bytes)), node('td', r.policy.join(', ') || '—')); return t; }) : [Object.assign(node('tr'), {innerHTML: '<td colspan="4" class="muted">还没有拉取过结果</td>'})]));
 }
 

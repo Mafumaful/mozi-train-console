@@ -9,12 +9,19 @@
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/progress.js"></script>
 </head>
-<body>
-<header>
-  <a class="brand" href="/" title="MOZI 训练后台">
-    <span class="brand-logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="2"/><path d="M12 6.5v6M8 9h8M12 12.5l-3 7M12 12.5l3 7"/></svg></span>
-    <span><b>MOZI 训练后台</b><small>选任务 · 远程训练 · 监控 · 拉取结果 · 回放与关节</small></span>
+<body class="app">
+<!-- One-screen layout: header row + tabs; every panel scrolls inside itself, the page never does. -->
+<header class="bar">
+  <a class="brand" href="/" title="MOZI 训练后台：选任务 · 远程训练 · 监控 · 拉取结果 · 回放与关节">
+    <span class="brand-logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="2"/><path d="M12 6.5v6M8 9h8M12 12.5l-3 7M12 12.5l3 7"/></svg></span>
+    <b>MOZI 训练后台</b>
   </a>
+  <nav id="nav">
+    <button data-tab="train" class="selected" title="新建训练、任务进度、曲线与日志（快捷键 1）">🚀 训练</button>
+    <button data-tab="results" title="远端策略 / 运行目录 / checkpoint，导出、拉取、生成回放（快捷键 2）">📦 结果</button>
+    <button data-tab="replay" title="视频回放与关节同步（快捷键 3）">🎬 回放</button>
+    <button data-tab="server" title="GPU、训练环境检查、其他训练进程（快捷键 4）">🖥 服务器</button>
+  </nav>
   <div class="hw-strip" id="hw"></div>
   <div class="header-actions">
     <span class="badge" id="conn" title="与训练服务器的连接（经 ssh）">连接中</span>
@@ -22,144 +29,171 @@
     <button class="icon-btn" id="theme-toggle" title="切换明暗主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="icon-moon" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
   </div>
 </header>
-<div class="banner" id="banner"><span id="banner-text">训练在远端服务器上运行，本页面关掉不会中断训练。「停止」只会结束本后台启动的任务，不会动 GPU 上其他人的进程。</span><button class="banner-x" title="关闭提示">×</button></div>
-<nav id="nav">
-  <button data-tab="train" class="selected"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3l14 9-14 9V3z"/></svg>训练</button>
-  <button data-tab="results"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>结果与导出</button>
-  <button data-tab="replay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3V9z"/></svg>回放 · 关节</button>
-  <span class="nav-sep"></span>
-  <span class="muted" id="target" title="config.toml 里的远端主机与工作区"></span>
-</nav>
 
-<main id="train" class="tab active">
-  <aside>
-    <section>
-      <h2>新建训练</h2>
+<!-- ============================== 训练 ============================== -->
+<main id="train" class="tab active grid-train">
+  <section class="panel">
+    <div class="phead"><h2>新建训练</h2></div>
+    <div class="pbody">
       <div class="seg" id="task-seg">
         <button data-task="supermimic" class="selected" title="动作模仿：tools/train_supermimic.py">SuperMimic 舞蹈</button>
         <button data-task="walk" title="行走 PPO：python -m rl.scripts.train --task walk --train">Walk 行走</button>
       </div>
       <div id="f-supermimic">
-        <label>动作（motion_reference）<select id="motion"></select></label>
+        <label>动作 <small>（选 *_v11，旧动作需先转换）</small><select id="motion"></select></label>
         <label>续训（可选）<select id="sm-resume" title="从已有 SuperMimic 运行目录续训（--resume）"><option value="">— 从头训练 —</option></select></label>
-        <label class="check"><input type="checkbox" id="cyclic" checked> 循环动作（--cyclic，关掉=--no-cyclic）</label>
-        <label class="check"><input type="checkbox" id="dry-run"> 只验证配置（--dry-run，不占 GPU）</label>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="cyclic" checked> 循环动作</label>
+          <label class="check" title="--dry-run：只验证配置，不占 GPU"><input type="checkbox" id="dry-run"> 只验证配置</label>
+        </div>
       </div>
       <div id="f-walk" class="hidden">
-        <label>起点<select id="walk-resume" title="选 .pt 续训（--resume），不选就从零训练"><option value="">— 从零训练（默认 25000 轮课程）—</option></select></label>
-        <label class="check"><input type="checkbox" id="fresh-opt"> 续训时重建优化器（--fresh-optimizer）</label>
-        <label class="check"><input type="checkbox" id="config-only"> 只写配置快照（--config-only）</label>
-        <label>随机种子<input id="seed" type="number" value="42" min="0"></label>
+        <label>起点<select id="walk-resume" title="选 .pt 续训（--resume），不选就从零训练"><option value="">— 从零训练 —</option></select></label>
+        <div class="checks">
+          <label class="check" title="--fresh-optimizer"><input type="checkbox" id="fresh-opt"> 重建优化器</label>
+          <label class="check" title="--config-only：只写配置快照"><input type="checkbox" id="config-only"> 只写配置</label>
+        </div>
       </div>
       <div class="grid2">
-        <label title="--iterations：本次训练轮数（续训时为追加轮数）">训练步数（轮）<input id="iterations" type="number" min="1"></label>
-        <label title="--num-envs：并行环境数，显存不够就调小">并行环境数<input id="num-envs" type="number" min="16" step="256"></label>
+        <label title="--iterations：本次训练轮数（续训时为追加轮数）">训练轮数<input id="iterations" type="number" min="1"></label>
+        <label title="--num-envs：并行环境数，显存不够就调小">并行环境<input id="num-envs" type="number" min="16" step="256"></label>
+        <label title="--save-interval：每隔多少轮存一次 checkpoint">保存间隔<input id="save-interval" type="number" min="1"></label>
+        <label id="seed-wrap" class="hidden">随机种子<input id="seed" type="number" value="42" min="0"></label>
       </div>
-      <label title="--save-interval：每隔多少轮存一次 checkpoint">保存间隔（轮）<input id="save-interval" type="number" min="1"></label>
       <div id="vram-note"></div>
       <details><summary>将要执行的命令</summary><pre id="cmd-preview"></pre></details>
-      <button class="primary full" id="launch" style="margin-top:12px" title="在远端以独立进程组后台启动，输出写入任务日志">🚀 开始训练</button>
-    </section>
-    <section>
-      <h2>环境检查</h2>
-      <div id="env-box" class="muted">—</div>
-      <button class="small" id="doctor" title="在远端训练环境里 import torch / mujoco / mjlab 等并报告版本，约 10–60 秒；只读">🩺 检查训练环境</button>
-    </section>
-  </aside>
-  <article>
-    <section>
-      <div class="section-head"><h2>01 · 任务</h2><small id="jobs-age"></small></div>
-      <div class="cards" id="jobs"></div>
-    </section>
-    <section>
-      <div class="section-head"><h2>02 · 训练曲线</h2><small id="curve-title">选择一个任务</small></div>
-      <canvas class="chart" id="curve"></canvas>
-      <div class="legend" id="curve-legend"></div>
-    </section>
-    <section>
-      <div class="section-head"><h2>03 · 日志</h2><span class="row"><label class="check" style="margin:0"><input type="checkbox" id="log-follow" checked> 自动刷新</label><button class="small" id="log-refresh">刷新</button></span></div>
-      <small id="log-title">选择一个任务查看日志</small>
-      <pre id="log" class="mono"></pre>
-    </section>
-    <section>
-      <h2>04 · 其他训练进程（只读）</h2>
-      <p class="muted">不是本后台启动的训练/仿真进程（其他线程、其他人）。这里只显示，不提供停止。</p>
-      <div id="others"></div>
-    </section>
-  </article>
+    </div>
+    <div class="pfoot"><button class="primary full" id="launch" title="在远端以独立进程组后台启动，输出写入任务日志">🚀 开始训练</button></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>任务</h2><small id="jobs-age"></small></div>
+    <div class="pbody scroll"><div class="cards" id="jobs"></div></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead">
+      <h2 id="detail-title">任务详情</h2>
+      <div class="seg mini" data-subtabs="detail">
+        <button data-sub="curve" class="selected">曲线</button><button data-sub="log">日志</button><button data-sub="info">参数</button>
+      </div>
+    </div>
+    <div class="pbody fill">
+      <div class="subpane fill active" data-pane="detail:curve">
+        <div id="detail-stats" class="stats"></div>
+        <canvas class="chart grow" id="curve"></canvas>
+        <div class="legend" id="curve-legend"></div>
+      </div>
+      <div class="subpane fill" data-pane="detail:log">
+        <div class="row spread"><small id="log-title">选择一个任务查看日志</small><span class="row"><label class="check" style="margin:0"><input type="checkbox" id="log-follow" checked> 自动刷新</label><button class="small" id="log-refresh">刷新</button></span></div>
+        <pre id="log" class="mono grow"></pre>
+      </div>
+      <div class="subpane scroll" data-pane="detail:info"><dl class="kv" id="detail-info"></dl></div>
+    </div>
+  </section>
 </main>
 
-<main id="results" class="tab">
-  <article>
-    <section>
-      <div class="section-head"><h2>01 · 已导出的策略（policy.json）</h2><button class="small" id="cat-refresh">刷新列表</button></div>
-      <p class="muted">「生成回放」在远端用 MuJoCo 无头渲染一段视频并记录每一帧的关节数据，完成后自动拉回本机，到「回放 · 关节」页查看。</p>
-      <div class="grid3" style="max-width:640px">
-        <label>回放步数（50 Hz）<input id="r-steps" type="number" min="10" max="20000"></label>
-        <label title="只用于 walk 等速度策略：vx vy yaw_rate">速度指令（walk）<input id="r-cmd" placeholder="0.1 0 0"></label>
+<!-- ============================== 结果 ============================== -->
+<main id="results" class="tab grid-results">
+  <section class="panel">
+    <div class="phead">
+      <div class="seg mini" data-subtabs="res">
+        <button data-sub="policies" class="selected">策略 <b id="n-policies"></b></button>
+        <button data-sub="runs">运行目录 <b id="n-runs"></b></button>
+        <button data-sub="ckpts">Checkpoint <b id="n-ckpts"></b></button>
+        <button data-sub="local">本机 <b id="n-local"></b></button>
       </div>
-      <div class="tablewrap"><table><thead><tr><th>policy.json</th><th>类型</th><th>时间</th><th></th></tr></thead><tbody id="policies"></tbody></table></div>
-    </section>
-    <section>
-      <h2>02 · 训练运行目录</h2>
-      <label class="check"><input type="checkbox" id="with-ckpt"> 拉取时包含中间 checkpoint（model_*.pt，可能很大）</label>
-      <div class="tablewrap"><table><thead><tr><th>目录</th><th>时间</th><th></th></tr></thead><tbody id="runs"></tbody></table></div>
-    </section>
-    <section>
-      <h2>03 · Checkpoint（.pt）</h2>
-      <p class="muted">walk 的 .pt 需要先导出成 policy.json 才能回放（python -m rl.scripts.train --task walk --checkpoint … --export-dir …）。</p>
-      <div class="tablewrap"><table><thead><tr><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody id="ckpts"></tbody></table></div>
-    </section>
-    <section>
-      <h2>04 · 本机</h2>
-      <div id="local-jobs" class="cards"></div>
-      <h3>已拉取的结果 <small>（容器内 /data/results，对应宿主机挂载目录）</small></h3>
-      <div class="tablewrap"><table><thead><tr><th>目录</th><th>文件</th><th>大小</th><th>policy.json</th></tr></thead><tbody id="local-results"></tbody></table></div>
-    </section>
-  </article>
+      <button class="small" id="cat-refresh">刷新列表</button>
+    </div>
+    <div class="pbody fill">
+      <div class="subpane fill active" data-pane="res:policies">
+        <div class="toolbar">
+          <small>「生成回放」在远端无头渲染视频并记录每帧关节数据，完成后自动拉回本机</small>
+          <label class="inline">步数（50 Hz）<input id="r-steps" type="number" min="10" max="20000"></label>
+          <label class="inline" title="只用于 walk 等速度策略：vx vy yaw_rate">walk 指令<input id="r-cmd" placeholder="0.1 0 0"></label>
+        </div>
+        <div class="tablewrap grow"><table><thead><tr><th>policy.json</th><th>类型</th><th>时间</th><th></th></tr></thead><tbody id="policies"></tbody></table></div>
+      </div>
+      <div class="subpane fill" data-pane="res:runs">
+        <div class="toolbar"><label class="check"><input type="checkbox" id="with-ckpt"> 拉取时包含中间 checkpoint（model_*.pt，可能很大）</label></div>
+        <div class="tablewrap grow"><table><thead><tr><th>目录</th><th>时间</th><th></th></tr></thead><tbody id="runs"></tbody></table></div>
+      </div>
+      <div class="subpane fill" data-pane="res:ckpts">
+        <div class="toolbar"><small>walk 的 .pt 需要先导出成 policy.json 才能回放</small></div>
+        <div class="tablewrap grow"><table><thead><tr><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody id="ckpts"></tbody></table></div>
+      </div>
+      <div class="subpane fill" data-pane="res:local">
+        <div class="toolbar"><small>容器内 /data/results，对应宿主机挂载的 data 目录</small></div>
+        <div class="tablewrap grow"><table><thead><tr><th>目录</th><th>文件</th><th>大小</th><th>policy.json</th></tr></thead><tbody id="local-results"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="phead"><h2>传输</h2></div>
+    <div class="pbody scroll"><div id="local-jobs" class="cards"></div></div>
+  </section>
 </main>
 
-<main id="replay" class="tab">
-  <aside>
-    <section>
-      <h2>回放列表</h2>
-      <div class="cards renderlist" id="renders"></div>
-    </section>
-  </aside>
-  <article>
-    <section>
-      <div class="section-head"><h2 id="replay-title">回放</h2><small id="replay-meta"></small></div>
-      <div class="player-grid">
-        <div>
-          <div class="video-wrap"><video id="video" playsinline muted preload="auto"></video><span class="hud" id="hud">—</span></div>
-          <div class="transport">
-            <button class="small" id="play" title="播放/暂停（空格）">▶ 播放</button>
-            <button class="small" id="prev" title="上一帧（,）">‹</button>
-            <button class="small" id="next" title="下一帧（.）">›</button>
-            <input type="range" id="scrub" min="0" max="0" value="0" step="1">
-            <select id="rate" title="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
-          </div>
-          <small>快捷键：<kbd>空格</kbd> 播放/暂停 <kbd>,</kbd> <kbd>.</kbd> 逐帧</small>
-        </div>
-        <div>
-          <canvas id="skeleton" title="机器人各 body 的世界坐标连成的骨架；拖动旋转视角，滚轮缩放"></canvas>
-          <div class="legend"><span>拖动旋转 · 滚轮缩放 · <a href="#" id="skel-reset">复位视角</a></span><span id="root-info"></span></div>
-        </div>
+<!-- ============================== 回放 ============================== -->
+<main id="replay" class="tab grid-replay">
+  <section class="panel r-list">
+    <div class="phead"><h2>回放</h2></div>
+    <div class="pbody scroll"><div class="cards renderlist" id="renders"></div></div>
+  </section>
+
+  <section class="panel r-video">
+    <div class="phead"><h2 id="replay-title">视频</h2><small id="replay-meta"></small></div>
+    <div class="pbody fill">
+      <div class="video-wrap grow"><video id="video" playsinline muted preload="auto"></video><span class="hud" id="hud">—</span></div>
+      <div class="transport">
+        <button class="small" id="play" title="播放/暂停（空格）">▶</button>
+        <button class="small" id="prev" title="上一帧（,）">‹</button>
+        <button class="small" id="next" title="下一帧（.）">›</button>
+        <input type="range" id="scrub" min="0" max="0" value="0" step="1">
+        <select id="rate" title="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
       </div>
-    </section>
-    <section>
-      <div class="section-head"><h2>关节曲线</h2><small>勾选下表中的关节加入曲线；竖线 = 当前帧</small></div>
-      <div class="seg" id="curve-kind" style="max-width:420px;margin-bottom:8px">
-        <button data-k="qpos" class="selected">角度 (°)</button><button data-k="qvel">角速度 (°/s)</button><button data-k="torque">力矩 (N·m)</button>
-      </div>
-      <canvas class="chart" id="jchart" style="height:240px"></canvas>
+    </div>
+  </section>
+
+  <section class="panel r-skel">
+    <div class="phead"><h2>骨架</h2><small><a href="#" id="skel-reset">复位视角</a></small></div>
+    <div class="pbody fill">
+      <canvas id="skeleton" class="grow" title="机器人各 body 的世界坐标连成的骨架；拖动旋转视角，滚轮缩放"></canvas>
+      <small id="root-info" class="mono"></small>
+    </div>
+  </section>
+
+  <section class="panel r-table">
+    <div class="phead"><h2>关节（当前帧）</h2><small>勾选加入曲线</small></div>
+    <div class="pbody fill"><div class="tablewrap grow"><table class="dense"><thead><tr><th>关节</th><th class="num">角度°</th><th>限位内位置</th><th class="num">限位°</th><th class="num">°/s</th><th class="num">N·m</th></tr></thead><tbody id="jtable"></tbody></table></div></div>
+  </section>
+
+  <section class="panel r-chart">
+    <div class="phead">
+      <h2>关节曲线</h2>
+      <div class="seg mini" id="curve-kind"><button data-k="qpos" class="selected">角度</button><button data-k="qvel">角速度</button><button data-k="torque">力矩</button></div>
+    </div>
+    <div class="pbody fill">
+      <canvas class="chart grow" id="jchart" title="点击曲线跳到该帧"></canvas>
       <div class="legend" id="jlegend"></div>
-    </section>
-    <section>
-      <h2>关节状态（当前帧）</h2>
-      <div class="tablewrap" style="max-height:640px"><table><thead><tr><th>关节</th><th class="num">角度 °</th><th>限位内位置</th><th class="num">限位 °</th><th class="num">角速度 °/s</th><th class="num">力矩 N·m</th></tr></thead><tbody id="jtable"></tbody></table></div>
-    </section>
-  </article>
+    </div>
+  </section>
+</main>
+
+<!-- ============================== 服务器 ============================== -->
+<main id="server" class="tab grid-server">
+  <section class="panel">
+    <div class="phead"><h2>GPU</h2></div>
+    <div class="pbody scroll"><div id="gpu-box"></div></div>
+  </section>
+  <section class="panel">
+    <div class="phead"><h2>训练环境</h2><button class="small" id="doctor" title="在远端训练环境里 import torch / mujoco / mjlab 等并报告版本，约 10–60 秒；只读">🩺 检查</button></div>
+    <div class="pbody scroll"><div id="env-box" class="muted">—</div><dl class="kv" id="server-info"></dl></div>
+  </section>
+  <section class="panel wide">
+    <div class="phead"><h2>其他训练进程（只读）</h2><small>不是本后台启动的训练 / 仿真进程，这里只显示，不提供停止</small></div>
+    <div class="pbody scroll"><div id="others"></div></div>
+  </section>
 </main>
 
 <div id="toast"></div>

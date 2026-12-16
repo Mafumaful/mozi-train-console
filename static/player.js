@@ -68,8 +68,8 @@
     if (video.requestVideoFrameCallback && !video.paused) video.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
-  video.addEventListener('play', () => { $('play').textContent = '❚❚ 暂停'; tick(); });
-  video.addEventListener('pause', () => { $('play').textContent = '▶ 播放'; setFrame(Math.floor(video.currentTime * J.fps), false); });
+  video.addEventListener('play', () => { $('play').textContent = '❚❚'; tick(); });
+  video.addEventListener('pause', () => { $('play').textContent = '▶'; setFrame(Math.floor(video.currentTime * J.fps), false); });
   video.addEventListener('seeked', () => J && video.paused && setFrame(Math.min(J.n_frames - 1, Math.floor(video.currentTime * J.fps)), false));
   $('play').onclick = () => video.paused ? video.play() : video.pause();
   $('prev').onclick = () => { video.pause(); setFrame(frame - 1, true); };
