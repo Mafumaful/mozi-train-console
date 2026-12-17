@@ -20,7 +20,8 @@
     <button data-tab="train" class="selected" title="新建训练、任务进度、曲线与日志（快捷键 1）">🚀 训练</button>
     <button data-tab="results" title="远端策略 / 运行目录 / checkpoint，导出、拉取、生成回放（快捷键 2）">📦 结果</button>
     <button data-tab="replay" title="视频回放与关节同步（快捷键 3）">🎬 回放</button>
-    <button data-tab="server" title="GPU、训练环境检查、其他训练进程（快捷键 4）">🖥 服务器</button>
+    <button data-tab="infer" title="模型的输入输出：观测向量布局、动作到关节目标的换算、逐帧真实输入输出（快捷键 4）">🧠 推理</button>
+    <button data-tab="server" title="GPU、训练环境检查、其他训练进程（快捷键 5）">🖥 服务器</button>
   </nav>
   <div class="hw-strip" id="hw"></div>
   <div class="header-actions">
@@ -185,6 +186,53 @@
   </section>
 </main>
 
+<!-- ============================== 推理 ============================== -->
+<main id="infer" class="tab grid-infer">
+  <section class="panel">
+    <div class="phead"><h2>策略模型</h2><small>policy.json + ONNX</small></div>
+    <div class="pbody scroll"><div class="cards" id="inf-list"></div></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead">
+      <h2 id="inf-title">选择一个策略</h2>
+      <div class="seg mini" data-subtabs="inf">
+        <button data-sub="io" class="selected">输入输出</button><button data-sub="obs">观测布局</button><button data-sub="act">动作映射</button><button data-sub="live">逐帧数据</button><button data-sub="meta">元数据</button>
+      </div>
+    </div>
+    <div class="pbody fill">
+      <div class="subpane scroll active" data-pane="inf:io"><div id="inf-io" class="muted">左侧选一个策略，后台会在远端训练环境里读取 ONNX 的输入、输出和元数据（只读，约 2–5 秒）。</div></div>
+      <div class="subpane fill" data-pane="inf:obs">
+        <div id="inf-bar" class="obsbar"></div>
+        <div class="tablewrap grow"><table class="dense"><thead><tr><th>区间</th><th>名称</th><th class="num">维度</th><th>分组</th><th>含义</th><th>单位</th></tr></thead><tbody id="inf-segs"></tbody></table></div>
+      </div>
+      <div class="subpane fill" data-pane="inf:act">
+        <div id="inf-formula" class="formula"></div>
+        <div class="tablewrap grow"><table class="dense"><thead><tr><th class="num">#</th><th>关节</th><th class="num">默认角°</th><th class="num">action_scale</th><th class="num">可达目标°（±clip）</th><th class="num">限位°</th><th class="num">固件 Kp</th></tr></thead><tbody id="inf-acts"></tbody></table></div>
+      </div>
+      <div class="subpane fill" data-pane="inf:live">
+        <div class="toolbar">
+          <label class="inline">回放<select id="inf-render"></select></label>
+          <button class="small" id="inf-play" title="播放 / 暂停（逐帧数据）">▶</button>
+          <input type="range" id="inf-scrub" min="0" max="0" value="0" style="flex:1">
+          <span class="mono" id="inf-frame">—</span>
+        </div>
+        <div id="inf-live-empty" class="note"></div>
+        <div class="live-grid grow" id="inf-live">
+          <div class="live-obs"><div class="row spread"><b title="颜色 = 数值，按该观测项在整段回放中的最大绝对值归一；红正蓝负。悬停看具体数值">输入 obs（红正 · 蓝负）</b><small id="inf-hover" class="mono"></small></div><canvas id="inf-heat" class="grow"></canvas></div>
+          <div class="live-act"><b>输出 → 关节目标（当前帧）</b><div class="tablewrap grow"><table class="dense"><thead><tr><th>关节</th><th class="num">action</th><th title="action 在 ±clip 里的位置；红色 = 被截断">占比</th><th class="num">目标°</th><th class="num">实际°</th><th class="num">参考°</th></tr></thead><tbody id="inf-live-acts"></tbody></table></div></div>
+        </div>
+      </div>
+      <div class="subpane scroll" data-pane="inf:meta"><dl class="kv" id="inf-meta"></dl></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>一步推理的数据流</h2></div>
+    <div class="pbody scroll"><ol class="flow" id="inf-flow"><li class="muted">选择策略后显示</li></ol><dl class="kv" id="inf-facts"></dl></div>
+  </section>
+</main>
+
 <!-- ============================== 服务器 ============================== -->
 <main id="server" class="tab grid-server">
   <section class="panel">
@@ -204,5 +252,6 @@
 <div id="toast"></div>
 <script src="/static/app.js"></script>
 <script src="/static/player.js"></script>
+<script src="/static/infer.js"></script>
 </body>
 </html>

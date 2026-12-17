@@ -99,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r'/api/job/([^/]+)/log', path)
             if m:
                 return self.reply(200, self.console.job_log(m.group(1)))
-            m = re.fullmatch(r'/media/renders/([^/]+)/(video\.mp4|joints\.json|meta\.json)', path)
+            m = re.fullmatch(r'/media/renders/([^/]+)/(video\.mp4|joints\.json|meta\.json|io\.f32)', path)
             if m and NAME_RE.match(m.group(1)):
                 return self.media(self.console.data / 'renders' / m.group(1) / m.group(2))
             self.reply(404, {'error': '没有这个页面'})
@@ -119,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
         if not f.is_file():
             return self.reply(404, {'error': '文件不存在'})
         size = f.stat().st_size
-        ctype = 'video/mp4' if f.suffix == '.mp4' else 'application/json'
+        ctype = {'.mp4': 'video/mp4', '.f32': 'application/octet-stream'}.get(f.suffix, 'application/json')
         rng = self.headers.get('Range')
         if ctype == 'video/mp4' and rng:
             m = re.fullmatch(r'bytes=(\d*)-(\d*)', rng.strip())
@@ -174,6 +174,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/api/doctor': lambda: (200, c.doctor()),
                 '/api/refresh': lambda: (200, {'ok': True, 'status': bool(c.refresh_status())}),
                 '/api/render/delete': lambda: (200, c.delete_render(body)),
+                '/api/policy/inspect': lambda: (200, c.inspect_policy(body)),
                 '/api/remote/delete': lambda: (200, c.trash_remote(body)),
                 '/api/trash/list': lambda: (200, c.trash_list()),
                 '/api/trash/restore': lambda: (200, c.trash_restore(body)),

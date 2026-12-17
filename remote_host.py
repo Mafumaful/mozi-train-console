@@ -11,7 +11,7 @@ from pathlib import Path
 import config as config_mod
 
 HERE = Path(__file__).resolve().parent
-AGENT_FILES = ('agent.py', 'render_rollout.py')
+AGENT_FILES = ('agent.py', 'render_rollout.py', 'inspect_policy.py')
 
 
 class RemoteError(RuntimeError):

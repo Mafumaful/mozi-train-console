@@ -9,6 +9,7 @@ The console uploads this file to <workspace>/<console_dir>/agent.py and calls it
     agent.py stop     <cfg.json> ID  SIGINT -> SIGTERM to that job's process group only
     agent.py log      <cfg.json> ID  last 64 KiB of the job log
     agent.py doctor   <cfg.json>     import check of the training environment (slow, on demand)
+    agent.py inspect  <cfg.json> REL describe a policy's ONNX inputs / outputs / observation layout (training env)
     agent.py trash    <cfg.json>     move a run dir / file under rl/runs (or a finished job record) to the console trash
     agent.py trashls  <cfg.json>     list the trash
     agent.py restore  <cfg.json> ID  move a trash entry back where it came from
@@ -395,6 +396,24 @@ def cmd_log(cfg, args):
     out(dict(ok=True, size=size, text=text))
 
 
+def cmd_inspect(cfg, args):
+    ws, repo, cdir = cfg_paths(cfg)
+    rel = args[0] if args else ''
+    if not re.fullmatch(r'rl/runs/[A-Za-z0-9_.\-/]{1,200}/policy\.json', rel) or '..' in rel:
+        raise SystemExit('只能查看 rl/runs 下的 policy.json')
+    if not (repo / rel).is_file():
+        raise SystemExit('policy.json 不存在')
+    py = ws / cfg.get('conda_root', 'miniconda3') / 'envs' / cfg.get('conda_env', 'mozi_train') / 'bin' / 'python'
+    env = dict(os.environ, OMP_NUM_THREADS='1', CUDA_VISIBLE_DEVICES='')
+    p = subprocess.run([str(py), str(cdir / 'inspect_policy.py'), str(repo), rel], capture_output=True, text=True,
+                       timeout=120, cwd=str(repo), env=env)
+    try:
+        res = json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception:
+        raise SystemExit('解析模型失败：' + (p.stderr or p.stdout)[-600:])
+    out(res)
+
+
 def cmd_doctor(cfg, _args):
     ws, repo, cdir = cfg_paths(cfg)
     py = ws / cfg.get('conda_root', 'miniconda3') / 'envs' / cfg.get('conda_env', 'mozi_train') / 'bin' / 'python'
@@ -602,7 +621,7 @@ def main():
     cmd, cfg_json, *rest = sys.argv[1:]
     cfg = json.loads(cfg_json)
     fn = {'status': cmd_status, 'catalog': cmd_catalog, 'launch': cmd_launch, 'stop': cmd_stop, 'log': cmd_log,
-          'doctor': cmd_doctor, 'trash': cmd_trash, 'trashls': cmd_trashls, 'restore': cmd_restore,
+          'doctor': cmd_doctor, 'inspect': cmd_inspect, 'trash': cmd_trash, 'trashls': cmd_trashls, 'restore': cmd_restore,
           'purge': cmd_purge}[cmd]
     try:
         fn(cfg, rest)

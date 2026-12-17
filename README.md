@@ -8,13 +8,14 @@
 
 ## 功能
 
-界面固定为一屏，不需要滚动页面：顶部一行是标签页和服务器状态，每个区块在自己内部滚动，内容多的地方拆成子标签。快捷键 `1`–`4` 切换标签页。
+界面固定为一屏，不需要滚动页面：顶部一行是标签页和服务器状态，每个区块在自己内部滚动，内容多的地方拆成子标签。快捷键 `1`–`5` 切换标签页。
 
 | 页面 | 能做什么 |
 |---|---|
 | 🚀 训练 | 左：选任务（SuperMimic 舞蹈 / Walk 行走）、动作或续训起点、训练轮数 / 并行环境数 / 保存间隔，预览命令后在远端后台启动。中：任务卡片（轮次进度、平均奖励、停止、拉取）。右：选中任务的「曲线 / 日志 / 参数」子标签 |
 | 📦 结果 | 子标签「策略 / 运行目录 / Checkpoint / 本机 / 回收站」：对策略「生成回放」，walk checkpoint 导出成 `policy.json`，把运行目录拉到本机（默认跳过中间 checkpoint），🗑 删除运行目录、checkpoint、本机副本；右侧显示传输进度 |
 | 🎬 回放 | 一屏五格：回放列表、视频、3D 骨架（可拖动旋转）、当前帧关节表（角度、限位内位置、角速度、力矩）、关节曲线（点击跳帧），全部逐帧同步 |
+| 🧠 推理 | 选一个策略，看模型的输入输出：ONNX 的输入 / 输出张量和形状、网络层宽度和参数量；「观测布局」把输入向量逐段拆开（哪几维是什么量、几步历史、单位）；「动作映射」列出每个关节的默认角、action_scale、可达目标角、限位和固件 Kp；「逐帧数据」回放渲染时策略实际收到的 obs（热图，悬停看数值）和输出的动作、换算出的目标角、实际角、参考角 |
 | 🖥 服务器 | GPU 型号 / 显存 / 利用率和 GPU 上的进程，训练环境检查，以及只读显示的其他训练进程 |
 
 ![回放页](docs/images/replay.png)
@@ -22,6 +23,12 @@
 > 截图里的策略只训练了 60 轮，用来演示流程。
 
 ![服务器页](docs/images/server.png)
+
+![推理页 · 逐帧数据](docs/images/infer.png)
+
+![推理页 · 观测布局](docs/images/infer_obs.png)
+
+> 「逐帧数据」来自渲染回放时记录的 `io.f32`：每一步把送进 ONNX 的 obs 和它的输出原样存下（`render_rollout.py` 包装了 `onnxruntime.InferenceSession.run`）。旧版本渲染的回放没有这个文件，重新「生成回放」即可。
 
 ## 工作方式
 
@@ -168,7 +175,9 @@ console.py         业务：状态缓存、启动 / 停止 / 导出 / 渲染、�
 remote_host.py     唯一的 ssh 出口：调用 agent、上传脚本、tar 流式拉取
 config.py          读取 config.toml
 remote/agent.py           远端助手（只用标准库）
-remote/render_rollout.py  远端无头渲染：video.mp4 + joints.json
+remote/render_rollout.py  远端无头渲染：video.mp4 + joints.json + io.f32（每步策略输入输出）
+remote/inspect_policy.py  远端读取 ONNX：输入输出、网络层、观测布局（推理页用）
+static/infer.js           推理页
 tools/convert_motion_v11.py  把旧模型的 SuperMimic 动作文件转成 v1.1 可用的版本
 static/            页面（原生 JS + CSS，无构建步骤）
 tests/             单元测试

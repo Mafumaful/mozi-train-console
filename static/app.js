@@ -34,7 +34,7 @@ function showTab(name) {
   document.querySelectorAll('nav button[data-tab]').forEach(b => b.classList.toggle('selected', b.dataset.tab === name));
   document.querySelectorAll('main.tab').forEach(m => m.classList.toggle('active', m.id === name));
   localStorage.setItem('mtc-tab', name);
-  if (name === 'results') loadCatalog();
+  if (name === 'results' || name === 'infer') loadCatalog();
   window.dispatchEvent(new CustomEvent('tabshown', {detail: name}));
 }
 document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -53,7 +53,7 @@ document.querySelectorAll('[data-subtabs]').forEach(seg => {
 });
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
-  const t = {'1': 'train', '2': 'results', '3': 'replay', '4': 'server'}[e.key]; if (t) showTab(t);
+  const t = {'1': 'train', '2': 'results', '3': 'replay', '4': 'infer', '5': 'server'}[e.key]; if (t) showTab(t);
 });
 
 // ---------------------------------------------------------------- state polling
@@ -352,7 +352,9 @@ async function loadCatalog(refresh) {
   fill($('sm-resume'), c.runs.filter(r => !r.path.startsWith('rl/runs/walk')).map(r => [r.path, r.path.replace('rl/runs/', '')]), '', '— 从头训练 —');
   fill($('walk-resume'), c.checkpoints.map(k => [k.path, `${k.path.replace('rl/runs/', '')} · ${fmtTime(k.mtime)}`]), '', '— 从零训练（默认 25000 轮课程）—');
   renderCatalog(c); preview();
+  window.dispatchEvent(new CustomEvent('catalog'));
 }
+window.catalogData = () => catalog;
 $('motion').addEventListener('change', () => localStorage.setItem('mtc-motion', $('motion').value));
 $('cat-refresh').onclick = () => progress.track(loadCatalog(true), '刷新远端列表');
 

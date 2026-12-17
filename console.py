@@ -54,6 +54,7 @@ class Console:
         (self.data / 'results').mkdir(parents=True, exist_ok=True)
         (self.data / 'log').mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
+        self._inspect_cache = {}
         self.status = None            # last good remote status
         self.status_at = None
         self.status_error = None
@@ -333,6 +334,24 @@ class Console:
             raise ValueError('没有这个回放')
         shutil.rmtree(d)
         return {'ok': True}
+
+    # ---------------------------------------------------------------- model inspection (inputs / outputs)
+    def inspect_policy(self, body):
+        rel = str(body.get('path', ''))
+        if not REL_RE.match(rel) or '..' in rel or not rel.endswith('/policy.json'):
+            raise ValueError('只能查看 rl/runs 下的 policy.json')
+        cat = self.get_catalog(max_age=30)
+        pol = next((p for p in cat['policies'] if p['path'] == rel), None)
+        if not pol:
+            raise ValueError('不在已知策略列表里，先刷新')
+        key = (rel, pol.get('mtime'))
+        with self.lock:
+            hit = self._inspect_cache.get(key)
+        if not hit or body.get('refresh'):
+            hit = self.remote.agent('inspect', rel, timeout=180)
+            with self.lock:
+                self._inspect_cache[key] = hit
+        return dict(hit, renders=[r['id'] for r in self.list_renders() if r.get('policy') == rel])
 
     # ---------------------------------------------------------------- delete (remote: trash first, purge later)
     def trash_remote(self, body):

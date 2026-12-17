@@ -8,7 +8,9 @@ video.mp4 and frame i of joints.json are the same simulation instant.
 
     python render_rollout.py --policy rl/runs/<...>/policy.json --out <dir> --steps 500 [--command 0.1 0 0]
 
-Outputs in <dir>: video.mp4, joints.json, meta.json.
+Outputs in <dir>: video.mp4, joints.json, meta.json, and io.f32: for every frame, the exact vector the policy was fed
+(input "obs") followed by every small output it returned (actions, and for SuperMimic the reference joint_pos /
+joint_vel it looked up), recorded by wrapping onnxruntime.InferenceSession.run. Layout is described in joints.json["io"].
 """
 import argparse
 import json
@@ -50,7 +52,27 @@ def main():
     import numpy as np
     import mujoco
 
-    state = {'rec': None}
+    state = {'rec': None, 'io': None}
+
+    # Record what the policy actually sees and returns. Only the last call before each viewer.sync() is kept, so
+    # warm-up calls at load time and any extra calls do not shift the rows against the video frames.
+    import onnxruntime as ort
+    _run = ort.InferenceSession.run
+
+    def run(self, output_names, input_feed, *args, **kw):
+        res = _run(self, output_names, input_feed, *args, **kw)
+        try:
+            names = output_names or [o.name for o in self.get_outputs()]
+            obs_name = 'obs' if 'obs' in input_feed else next(iter(input_feed))
+            outs = [(n, np.asarray(r)) for n, r in zip(names, res)]
+            outs = [(n, r.reshape(-1)) for n, r in outs if r.size <= 64]
+            extra = {k: float(np.asarray(v).reshape(-1)[0]) for k, v in input_feed.items() if k != obs_name and np.asarray(v).size == 1}
+            state['io'] = (np.asarray(input_feed[obs_name], dtype=np.float32).reshape(-1), outs, extra)
+        except Exception as exc:  # never let recording break the rollout
+            print(f'[render] io record skipped: {exc}', flush=True)
+        return res
+
+    ort.InferenceSession.run = run
 
     class Recorder:
         def __init__(self, model, data, *args, **kw):
@@ -72,6 +94,8 @@ def main():
             self.dadr = [int(model.jnt_dofadr[j]) for j in self.joints]
             self.frames = 0
             self.qpos, self.qvel, self.torque, self.xpos, self.root = [], [], [], [], []
+            self.io_rows, self.io_layout, self.io_extra = [], None, []
+            self.io_file = open(out / 'io.f32', 'wb')
             self.ff = subprocess.Popen(
                 ['ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
                  '-s', f'{a.width}x{a.height}', '-r', str(a.fps), '-i', '-', '-an', '-c:v', 'libx264',
@@ -112,9 +136,25 @@ def main():
                 pitch = np.arcsin(np.clip(2 * (w * y - z * x), -1, 1))
                 yaw = np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
                 self.root.append([round(float(v), 4) for v in (*d.qpos[0:3], roll, pitch, yaw)])
+            io = state['io']
+            if io is not None:
+                obs, outs, extra = io
+                if self.io_layout is None:
+                    self.io_first = self.frames
+                    self.io_layout = dict(obs=int(obs.size), outputs=[[n, int(r.size)] for n, r in outs],
+                                          extra=sorted(extra))
+                width = self.io_layout['obs'] + sum(w for _, w in self.io_layout['outputs'])
+                row = np.concatenate([obs, *[r for _, r in outs]]).astype('<f4')
+                if row.size == width:
+                    self.io_file.write(row.tobytes())
+                    self.io_extra.append([round(extra.get(k, float('nan')), 3) for k in self.io_layout['extra']])
+                    self.io_rows += [1]
             self.frames += 1
 
         def close(self):
+            if getattr(self, 'io_file', None):
+                self.io_file.close()
+                self.io_file = None
             if self.ff and self.ff.stdin:
                 self.ff.stdin.close()
                 self.ff.wait()
@@ -178,6 +218,12 @@ def main():
         body_parent=[int(m.body_parentid[b]) - 1 for b in range(1, m.nbody)],
         qpos=rec.qpos, qvel=rec.qvel, torque=rec.torque, xpos=rec.xpos, root=rec.root,
     )
+    if rec.io_layout and len(rec.io_rows) == rec.frames - rec.io_first:
+        joints['io'] = dict(rec.io_layout, file='io.f32', dtype='float32-le', rows=len(rec.io_rows), first_frame=rec.io_first,
+                            width=rec.io_layout['obs'] + sum(w for _, w in rec.io_layout['outputs']),
+                            extra_values=rec.io_extra)
+    else:
+        (out / 'io.f32').unlink(missing_ok=True)
     (out / 'joints.json').write_text(json.dumps(joints, separators=(',', ':')))
     meta = dict(policy=a.policy, steps=a.steps, frames=rec.frames, command=a.command, fps=a.fps,
                 size=[a.width, a.height], seconds=round(time.time() - t0, 1), created=time.time(), error=err)
